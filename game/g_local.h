@@ -728,7 +728,7 @@ qboolean fire_hit (edict_t *self, vec3_t aim, int damage, int kick);
 void fire_bullet (edict_t *self, vec3_t start, vec3_t aimdir, int damage, int kick, int hspread, int vspread, int mod);
 void fire_shotgun (edict_t *self, vec3_t start, vec3_t aimdir, int damage, int kick, int hspread, int vspread, int count, int mod);
 void fire_blaster (edict_t *self, vec3_t start, vec3_t aimdir, int damage, int speed, int effect, qboolean hyper);
-void fire_grenade (edict_t *self, vec3_t start, vec3_t aimdir, int damage, int speed, float timer, float damage_radius);
+edict_t *fire_grenade (edict_t *self, vec3_t start, vec3_t aimdir, int damage, int speed, float timer, float damage_radius);
 void fire_grenade2 (edict_t *self, vec3_t start, vec3_t aimdir, int damage, int speed, float timer, float damage_radius, qboolean held);
 void fire_rocket (edict_t *self, vec3_t start, vec3_t dir, int damage, int speed, float damage_radius, int radius_damage);
 void fire_rail (edict_t *self, vec3_t start, vec3_t aimdir, int damage, int kick);
@@ -959,6 +959,17 @@ struct gclient_s
 
 	edict_t		*chase_target;		// player we are chasing
 	qboolean	update_chase;		// need to update chase info?
+
+	// ======================= LEFT 4 QUAKE =======================
+	qboolean downed;
+	float next_bleed;
+	float revive_progress;
+	float revive_last;
+	int temp_health;
+	float temp_decay_time;
+	float adrenaline_end;
+	float bile_end;
+	qboolean zoomed;
 };
 
 
@@ -1109,5 +1120,55 @@ struct edict_s
 	// common data blocks
 	moveinfo_t		moveinfo;
 	monsterinfo_t	monsterinfo;
+
+	// ======================= LEFT 4 QUAKE =======================
+	int l4d_type;
+	float l4d_spawn_time;
+	float l4d_next_ability;
+	float l4d_ability_end;
+	float l4d_free_time;
+	qboolean l4d_exploded;
 };
 
+#define STAT_L4D_WAVE	18
+#define STAT_L4D_ZOMBIES	19
+#define STAT_L4D_DOWN	20
+#define STAT_L4D_BLEED	21
+
+enum { L4D_NONE, L4D_COMMON, L4D_SMOKER, L4D_HUNTER, L4D_BOOMER, L4D_CHARGER, L4D_TANK, L4D_NUMTYPES };
+
+typedef struct
+{
+	int			wave, to_spawn, alive, horde;
+	qboolean	in_wave, tank_spawned;
+	float		next_spawn, next_wave, gameover_time;
+} director_t;
+
+extern director_t director;
+
+// g_main.c
+void L4D_DirectorInit(void);
+void L4D_DirectorFrame(void);
+void L4D_SpecialThink(edict_t* self);
+// p_client.c
+qboolean L4D_PlayerDown(edict_t* ent);
+void L4D_ClientThink(edict_t* ent, usercmd_t* ucmd);
+void L4D_Welcome(edict_t* ent);
+void L4D_Zoom(edict_t* ent, qboolean force_off);
+// p_hud.c
+void L4D_SetStats(edict_t* ent);
+// g_items.c
+qboolean Pickup_L4DItem(edict_t* ent, edict_t* other);
+void Use_FirstAid(edict_t* ent, gitem_t* item);
+void Use_Pills(edict_t* ent, gitem_t* item);
+void Use_Adrenaline(edict_t* ent, gitem_t* item);
+void Use_PipeBomb(edict_t* ent, gitem_t* item);
+void Use_Molotov(edict_t* ent, gitem_t* item);
+// g_weapon.c
+void L4D_MakePipeBomb(edict_t* bomb, float fuse);
+void Grenade_Explode(edict_t* ent);
+
+// just in case we want to use this for something else later, like a "special" zombie
+qboolean visible(edict_t* self, edict_t* other);
+void FoundTarget(edict_t* self);
+void ED_CallSpawn(edict_t* ent);
