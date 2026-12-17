@@ -395,7 +395,7 @@ void fire_blaster (edict_t *self, vec3_t start, vec3_t dir, int damage, int spee
 fire_grenade
 =================
 */
-static void Grenade_Explode (edict_t *ent)
+void Grenade_Explode (edict_t *ent)
 {
 	vec3_t		origin;
 	int			mod;
@@ -483,7 +483,7 @@ static void Grenade_Touch (edict_t *ent, edict_t *other, cplane_t *plane, csurfa
 	Grenade_Explode (ent);
 }
 
-void fire_grenade (edict_t *self, vec3_t start, vec3_t aimdir, int damage, int speed, float timer, float damage_radius)
+edict_t *fire_grenade (edict_t *self, vec3_t start, vec3_t aimdir, int damage, int speed, float timer, float damage_radius)
 {
 	edict_t	*grenade;
 	vec3_t	dir;
@@ -514,6 +514,42 @@ void fire_grenade (edict_t *self, vec3_t start, vec3_t aimdir, int damage, int s
 	grenade->classname = "grenade";
 
 	gi.linkentity (grenade);
+	return grenade;
+}
+
+// ---- LEFT 4 QUAKE: pipe bomb lures every zombie in sight until it blows ----
+static void PipeBomb_Think(edict_t* bomb)
+{
+	int		i;
+	edict_t* m;
+	vec3_t	d;
+
+	if (level.time >= bomb->l4d_ability_end)
+	{
+		Grenade_Explode(bomb);
+		return;
+	}
+	for (i = game.maxclients + 1; i < globals.num_edicts; i++)
+	{
+		m = &g_edicts[i];
+		if (!m->inuse || !(m->svflags & SVF_MONSTER) || m->health <= 0) continue;
+		if (m->enemy == bomb) continue;
+		VectorSubtract(m->s.origin, bomb->s.origin, d);
+		if (VectorLength(d) < 900 && visible(m, bomb))
+		{
+			m->enemy = bomb;
+			FoundTarget(m);
+		}
+	}
+	bomb->nextthink = level.time + 0.3;
+}
+
+void L4D_MakePipeBomb(edict_t* bomb, float fuse)
+{
+	bomb->health = 10000;		// monster AI drops dead enemies, so fake some health
+	bomb->l4d_ability_end = level.time + fuse;
+	bomb->think = PipeBomb_Think;
+	bomb->nextthink = level.time + 0.3;
 }
 
 void fire_grenade2 (edict_t *self, vec3_t start, vec3_t aimdir, int damage, int speed, float timer, float damage_radius, qboolean held)

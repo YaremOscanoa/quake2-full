@@ -627,6 +627,8 @@ void InitClientPersistant (gclient_t *client)
 	client->pers.max_slugs		= 50;
 
 	client->pers.connected = true;
+
+	client->pers.inventory[ITEM_INDEX(FindItem("First Aid Kit"))] = 1;
 }
 
 
@@ -1345,6 +1347,8 @@ void ClientBegin (edict_t *ent)
 		}
 	}
 
+	L4D_Welcome(ent);
+
 	// make sure all view stuff is valid
 	ClientEndServerFrame (ent);
 }
@@ -1559,6 +1563,154 @@ void PrintPmove (pmove_t *pm)
 	Com_Printf ("sv %3i:%i %i\n", pm->cmd.impulse, c1, c2);
 }
 
+
+// ====================== LEFT 4 QUAKE: DOWN / REVIVE ======================
+#define REVIVE_TIME		5.0
+#define REVIVE_RANGE	80
+#define DOWN_HEALTH		100
+
+qboolean L4D_PlayerDown(edict_t* ent)
+{
+	if (!coop->value) return false;
+	if (ent->client->downed) return false;		// already down: really die
+
+	ent->client->downed = true;
+	ent->client->next_bleed = level.time + 0.3;
+	ent->client->revive_progress = 0;
+	ent->client->temp_health = 0;
+	ent->health = DOWN_HEALTH;
+	gi.bprintf(PRINT_HIGH, "%s is down! Revive them!\n", ent->client->pers.netname);
+	gi.sound(ent, CHAN_VOICE, gi.soundindex("*pain100_1.wav"), 1, ATTN_NORM, 0);
+	return true;
+}
+
+static void L4D_DownedThink(edict_t* ent, usercmd_t* ucmd)
+{
+	gclient_t* cl = ent->client;
+
+	cl->ps.pmove.pm_flags |= PMF_NO_PREDICTION;	// we alter movement server-side
+
+	ucmd->forwardmove /= 5;				// crawl
+	ucmd->sidemove /= 5;
+	ucmd->upmove = -200;				// forced crouch
+	ucmd->buttons &= ~BUTTON_ATTACK;		// cannot shoot
+
+	if (level.time - cl->revive_last > 0.3)
+		cl->revive_progress = 0;		// nobody reviving: reset the bar
+
+	if (level.time >= cl->next_bleed)
+	{
+		cl->next_bleed = level.time + 0.3;
+		ent->health--;
+		if (ent->health <= 0)
+		{
+			cl->downed = false;
+			ent->health = 0;
+			meansOfDeath = MOD_SUICIDE;
+			player_die(ent, ent, ent, 1, ent->s.origin);
+		}
+	}
+}
+
+static void L4D_ReviveThink(edict_t* ent, usercmd_t* ucmd)
+{
+	int		i;
+	edict_t* other;
+	vec3_t	d;
+
+	if (!(ucmd->buttons & BUTTON_USE))
+		return;
+
+	for (i = 1; i <= game.maxclients; i++)
+	{
+		other = &g_edicts[i];
+		if (other == ent || !other->inuse || !other->client->downed)
+			continue;
+		VectorSubtract(other->s.origin, ent->s.origin, d);
+		if (VectorLength(d) > REVIVE_RANGE)
+			continue;
+
+		ucmd->forwardmove = ucmd->sidemove = 0;		// helper holds still
+		ucmd->buttons &= ~BUTTON_ATTACK;
+		ent->client->ps.pmove.pm_flags |= PMF_NO_PREDICTION;
+
+		other->client->revive_progress += ucmd->msec * 0.001;
+		other->client->revive_last = level.time;
+
+		gi.centerprintf(ent, "Reviving %s... %d%%", other->client->pers.netname,
+			(int)(100 * other->client->revive_progress / REVIVE_TIME));
+
+		if (other->client->revive_progress >= REVIVE_TIME)
+		{
+			other->client->downed = false;
+			other->health = 30;
+			other->client->revive_progress = 0;
+			gi.bprintf(PRINT_HIGH, "%s revived %s!\n",
+				ent->client->pers.netname, other->client->pers.netname);
+		}
+		return;
+	}
+}
+
+void L4D_Zoom(edict_t* ent, qboolean force_off)
+{
+	gclient_t* cl = ent->client;
+	float		fov = atoi(Info_ValueForKey(cl->pers.userinfo, "fov"));
+
+	if (fov < 1 || fov > 160) fov = 90;
+	if (cl->zoomed)
+	{
+		cl->zoomed = false;
+		cl->ps.fov = fov;
+		return;
+	}
+	if (force_off) return;
+	if (cl->pers.weapon && !strcmp(cl->pers.weapon->classname, "weapon_railgun"))
+	{
+		cl->zoomed = true;
+		cl->ps.fov = 30;
+	}
+}
+
+void L4D_ClientThink(edict_t* ent, usercmd_t* ucmd)
+{
+	gclient_t* cl = ent->client;
+
+	if (ent->health <= 0 || ent->deadflag) return;
+
+	cl->ps.pmove.pm_flags &= ~PMF_NO_PREDICTION;	// the helpers re-set it when needed
+
+	// pain pills: temporary health bleeds off
+	if (cl->temp_health > 0 && level.time >= cl->temp_decay_time)
+	{
+		cl->temp_decay_time = level.time + 0.5;
+		cl->temp_health--;
+		if (ent->health > 1) ent->health--;
+	}
+
+	// leave scope when the rifle is put away
+	if (cl->zoomed && (!cl->pers.weapon || strcmp(cl->pers.weapon->classname, "weapon_railgun")))
+		L4D_Zoom(ent, true);
+
+	if (cl->downed)
+		L4D_DownedThink(ent, ucmd);
+	else
+		L4D_ReviveThink(ent, ucmd);
+}
+
+void L4D_Welcome(edict_t* ent)
+{
+	gi.centerprintf(ent,
+		"LEFT 4 QUAKE\n\n"
+		"Survive the infected waves with your team.\n"
+		"Press F1 for help.\n"
+		"E = revive (hold)    Z = zoom (hunting rifle)");
+	gi.WriteByte(11);			// svc_stufftext: set the binds for the player
+	gi.WriteString("bind e +use\nbind z zoom\n");
+	gi.unicast(ent, true);
+}
+
+
 /*
 ==============
 ClientThink
@@ -1586,6 +1738,8 @@ void ClientThink (edict_t *ent, usercmd_t *ucmd)
 			level.exitintermission = true;
 		return;
 	}
+
+	L4D_ClientThink(ent, ucmd);
 
 	pm_passent = ent;
 
@@ -1775,6 +1929,9 @@ void ClientBeginServerFrame (edict_t *ent)
 	else
 		client->weapon_thunk = false;
 
+	if ((client->adrenaline_end > level.time) && (!client->resp.spectator && !ent->deadflag))
+		Think_Weapon(ent);
+
 	if (ent->deadflag)
 	{
 		// wait for any button just going down
@@ -1786,7 +1943,7 @@ void ClientBeginServerFrame (edict_t *ent)
 			else
 				buttonMask = -1;
 
-			if ( ( client->latched_buttons & buttonMask ) ||
+			if ((!coop->value && (client->latched_buttons & buttonMask)) ||
 				(deathmatch->value && ((int)dmflags->value & DF_FORCE_RESPAWN) ) )
 			{
 				respawn(ent);

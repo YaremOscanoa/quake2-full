@@ -482,6 +482,9 @@ void T_Damage (edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t dir,
 	// team damage avoidance
 	if (!(dflags & DAMAGE_NO_PROTECTION) && CheckTeamDamage (targ, attacker))
 		return;
+	
+	if (client && client->adrenaline_end > level.time)
+		take /= 2;
 
 // do the damage
 	if (take)
@@ -496,9 +499,11 @@ void T_Damage (edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t dir,
 			
 		if (targ->health <= 0)
 		{
+			if (client && L4D_PlayerDown(targ))	// L4Q: go down instead of dying
+				return;
 			if ((targ->svflags & SVF_MONSTER) || (client))
 				targ->flags |= FL_NO_KNOCKBACK;
-			Killed (targ, inflictor, attacker, take, point);
+			Killed(targ, inflictor, attacker, take, point);
 			return;
 		}
 	}

@@ -1530,7 +1530,7 @@ always owned, never in the world
 /* icon */		"w_bfg",
 /* pickup */	"BFG10K",
 		0,
-		50,
+		20,
 		"Cells",
 		IT_WEAPON|IT_STAY_COOP,
 		WEAP_BFG,
@@ -2111,6 +2111,107 @@ tank commander's head
 /* precache */ "items/s_health.wav items/n_health.wav items/l_health.wav items/m_health.wav"
 	},
 
+	{
+		"item_l4d_medkit", 
+		Pickup_L4DItem, 
+		Use_FirstAid, 
+		Drop_General, 
+		NULL,
+		"items/pkup.wav",
+		"models/items/healing/medium/tris.md2", EF_ROTATE,
+		NULL, 
+		"i_health", 
+		"First Aid Kit",
+		2, 
+		0, 
+		NULL, 
+		IT_POWERUP, 
+		0, 
+		NULL, 
+		0, 
+		""
+	},
+	{
+		"item_l4d_pills", 
+		Pickup_L4DItem, 
+		Use_Pills, 
+		Drop_General, 
+		NULL,
+		"items/pkup.wav",
+		"models/items/healing/stimpack/tris.md2", EF_ROTATE,
+		NULL, 
+		"i_health", 
+		"Pain Pills",
+		2, 
+		0, 
+		NULL, 
+		IT_POWERUP, 
+		0, 
+		NULL, 
+		0, 
+		""
+	},
+	{
+		"item_l4d_adrenaline", 
+		Pickup_L4DItem, 
+		Use_Adrenaline, 
+		Drop_General, 
+		NULL,
+		"items/pkup.wav",
+		"models/items/mega_h/tris.md2", EF_ROTATE,
+		NULL, 
+		"p_quad", 
+		"Adrenaline",
+		2, 
+		0, 
+		NULL, 
+		IT_POWERUP, 
+		0, 
+		NULL, 
+		0, 
+		""
+	},
+	{
+		"item_l4d_pipebomb", 
+		Pickup_L4DItem, 
+		Use_PipeBomb, 
+		Drop_General, 
+		NULL,
+		"items/pkup.wav",
+		"models/items/ammo/grenades/medium/tris.md2", EF_ROTATE,
+		NULL, 
+		"a_grenades", 
+		"Pipe Bomb",
+		2, 
+		0, 
+		NULL, 
+		IT_POWERUP, 
+		0, 
+		NULL, 
+		0, 
+		""
+	},
+	{
+		"item_l4d_molotov", 
+		Pickup_L4DItem, 
+		Use_Molotov, 
+		Drop_General, 
+		NULL,
+		"items/pkup.wav",
+		"models/items/ammo/grenades/medium/tris.md2", EF_ROTATE,
+		NULL, 
+		"a_grenades", 
+		"Molotov",
+		2, 
+		0, 
+		NULL, 
+		IT_POWERUP, 
+		0, 
+		NULL, 
+		0, 
+		""
+	},
+
 	// end of list marker
 	{NULL}
 };
@@ -2213,4 +2314,148 @@ void SetItemNames (void)
 	body_armor_index   = ITEM_INDEX(FindItem("Body Armor"));
 	power_screen_index = ITEM_INDEX(FindItem("Power Screen"));
 	power_shield_index = ITEM_INDEX(FindItem("Power Shield"));
+}
+
+// ====================== LEFT 4 QUAKE: ITEMS ======================
+qboolean Pickup_L4DItem(edict_t* ent, edict_t* other)
+{
+	int idx = ITEM_INDEX(ent->item);
+
+	if (other->client->pers.inventory[idx] >= 4)
+		return false;				// carry max 4
+	other->client->pers.inventory[idx]++;
+	return true;
+}
+
+// 1. First Aid Kit: heals 80% of missing health
+void Use_FirstAid(edict_t* ent, gitem_t* item)
+{
+	if (ent->client->downed) return;
+	if (ent->health >= ent->max_health)
+	{
+		gi.cprintf(ent, PRINT_HIGH, "Already at full health.\n");
+		return;
+	}
+	ent->client->pers.inventory[ITEM_INDEX(item)]--;
+	ent->health += (int)((ent->max_health - ent->health) * 0.8);
+	ent->client->temp_health = 0;
+	gi.sound(ent, CHAN_ITEM, gi.soundindex("items/m_health.wav"), 1, ATTN_NORM, 0);
+	ValidateSelectedItem(ent);
+}
+
+// 2. Pain Pills: 50 temporary health that bleeds off
+void Use_Pills(edict_t* ent, gitem_t* item)
+{
+	int add = 50;
+
+	if (ent->client->downed) return;
+	if (ent->health + add > ent->max_health)
+		add = ent->max_health - ent->health;
+	if (add <= 0)
+	{
+		gi.cprintf(ent, PRINT_HIGH, "Already at full health.\n");
+		return;
+	}
+	ent->client->pers.inventory[ITEM_INDEX(item)]--;
+	ent->health += add;
+	ent->client->temp_health += add;
+	gi.sound(ent, CHAN_ITEM, gi.soundindex("items/m_health.wav"), 1, ATTN_NORM, 0);
+	ValidateSelectedItem(ent);
+}
+
+// 3. Adrenaline: half damage + double weapon speed for 15s
+void Use_Adrenaline(edict_t* ent, gitem_t* item)
+{
+	if (ent->client->downed) return;
+	ent->client->pers.inventory[ITEM_INDEX(item)]--;
+	ent->client->adrenaline_end = level.time + 15;
+	gi.sound(ent, CHAN_ITEM, gi.soundindex("items/protect.wav"), 1, ATTN_NORM, 0);
+	ValidateSelectedItem(ent);
+}
+
+static edict_t* L4D_Throw(edict_t* ent, int damage, int speed, float fuse, float radius)
+{
+	vec3_t forward, right, start, offset;
+
+	AngleVectors(ent->client->v_angle, forward, right, NULL);
+	VectorSet(offset, 8, 8, ent->viewheight - 8);
+	G_ProjectSource(ent->s.origin, offset, forward, right, start);
+	return fire_grenade(ent, start, forward, damage, speed, fuse, radius);
+}
+
+// 4. Pipe Bomb: lures all zombies in sight, then explodes
+void Use_PipeBomb(edict_t* ent, gitem_t* item)
+{
+	edict_t* bomb;
+
+	if (ent->client->downed) return;
+	ent->client->pers.inventory[ITEM_INDEX(item)]--;
+	bomb = L4D_Throw(ent, 150, 500, 5.0, 250);
+	L4D_MakePipeBomb(bomb, 5.0);
+	ValidateSelectedItem(ent);
+}
+
+// 5. Molotov: shatters on impact, leaves a burning pool for 8s
+static void Fire_Think(edict_t* self)
+{
+	static vec3_t up = { 0, 0, 1 };
+	edict_t* victim = NULL;
+
+	if (level.time > self->l4d_ability_end)
+	{
+		G_FreeEdict(self);
+		return;
+	}
+	while ((victim = findradius(victim, self->s.origin, 100)) != NULL)
+	{
+		if (!victim->takedamage) continue;
+		T_Damage(victim, self, self->owner, vec3_origin, victim->s.origin,
+			vec3_origin, 4, 0, DAMAGE_NO_KNOCKBACK, MOD_UNKNOWN);	// ~20 dmg/sec
+	}
+	gi.WriteByte(svc_temp_entity);
+	gi.WriteByte(TE_SPLASH);
+	gi.WriteByte(12);
+	gi.WritePosition(self->s.origin);
+	gi.WriteDir(up);
+	gi.WriteByte(SPLASH_LAVA);
+	gi.multicast(self->s.origin, MULTICAST_PVS);
+	self->nextthink = level.time + 0.2;
+}
+
+static void Molotov_Shatter(edict_t* bomb)
+{
+	edict_t* fire = G_Spawn();
+
+	fire->classname = "molotov_fire";
+	VectorCopy(bomb->s.origin, fire->s.origin);
+	fire->owner = bomb->owner;
+	fire->movetype = MOVETYPE_NONE;
+	fire->solid = SOLID_NOT;
+	fire->l4d_ability_end = level.time + 8;
+	fire->think = Fire_Think;
+	fire->nextthink = level.time + 0.2;
+	G_FreeEdict(bomb);
+}
+
+static void Molotov_Touch(edict_t* ent, edict_t* other, cplane_t* plane, csurface_t* surf)
+{
+	if (other == ent->owner) return;
+	if (surf && (surf->flags & SURF_SKY))
+	{
+		G_FreeEdict(ent);
+		return;
+	}
+	Molotov_Shatter(ent);
+}
+
+void Use_Molotov(edict_t* ent, gitem_t* item)
+{
+	edict_t* bomb;
+
+	if (ent->client->downed) return;
+	ent->client->pers.inventory[ITEM_INDEX(item)]--;
+	bomb = L4D_Throw(ent, 0, 600, 3.0, 0);
+	bomb->touch = Molotov_Touch;
+	bomb->think = Molotov_Shatter;		// bursts in the air if nothing is hit
+	ValidateSelectedItem(ent);
 }

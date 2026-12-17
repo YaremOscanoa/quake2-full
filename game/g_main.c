@@ -350,6 +350,465 @@ G_RunFrame
 Advances the world by 0.1 seconds
 ================
 */
+
+// ====================== LEFT 4 QUAKE: DIRECTOR ======================
+director_t director;
+
+static char* zclass[L4D_NUMTYPES] = { NULL, "monster_infantry", "monster_parasite", "monster_mutant", "monster_gunner", "monster_berserk", "monster_tank" };
+static int   zhealth[L4D_NUMTYPES] = { 0, 60, 90, 120, 50, 300, 1500 };
+static char* zname[L4D_NUMTYPES] = { "", "Infected", "SMOKER", "HUNTER", "BOOMER", "CHARGER", "TANK" };
+
+void L4D_DirectorInit(void)
+{
+	memset(&director, 0, sizeof(director));
+	director.next_wave = level.time + 15;
+
+	gi.modelindex("models/monsters/infantry/tris.md2");
+	gi.modelindex("models/monsters/parasite/tris.md2");
+	gi.modelindex("models/monsters/mutant/tris.md2");
+	gi.modelindex("models/monsters/gunner/tris.md2");
+	gi.modelindex("models/monsters/berserk/tris.md2");
+	gi.modelindex("models/monsters/tank/tris.md2");
+
+	PrecacheItem(FindItem("First Aid Kit"));
+	PrecacheItem(FindItem("Pain Pills"));
+	PrecacheItem(FindItem("Adrenaline"));
+	PrecacheItem(FindItem("Pipe Bomb"));
+	PrecacheItem(FindItem("Molotov"));
+}
+
+static qboolean Director_FindSpot(edict_t* player, vec3_t out)
+{
+	int		i;
+	vec3_t	ang, fwd, start, end, eye;
+	vec3_t	mins = { -32, -32, -24 }, maxs = { 32, 32, 48 };
+	trace_t	tr;
+
+	for (i = 0; i < 20; i++)
+	{
+		VectorSet(ang, 0, random() * 360, 0);
+		AngleVectors(ang, fwd, NULL, NULL);
+		VectorMA(player->s.origin, 600 + random() * 600, fwd, start);
+		start[2] += 64;
+		VectorCopy(start, end);
+		end[2] -= 300;
+
+		tr = gi.trace(start, NULL, NULL, end, player, MASK_SOLID);
+		if (tr.startsolid || tr.allsolid || tr.fraction == 1.0)
+			continue;
+		VectorCopy(tr.endpos, out);
+		out[2] += 30;
+
+		tr = gi.trace(out, mins, maxs, out, NULL, MASK_MONSTERSOLID);
+		if (tr.startsolid || tr.allsolid)
+			continue;
+
+		VectorCopy(player->s.origin, eye);
+		eye[2] += player->viewheight;
+		tr = gi.trace(eye, NULL, NULL, out, player, MASK_OPAQUE);
+		if (tr.fraction == 1.0)
+			continue;
+		return true;
+	}
+	return false;
+}
+
+static edict_t* Director_RandomSurvivor(void)
+{
+	int		i, n = 0, pick;
+	edict_t* e;
+
+	for (i = 1; i <= game.maxclients; i++)
+	{
+		e = &g_edicts[i];
+		if (e->inuse && e->client->pers.connected && e->health > 0) n++;
+	}
+	if (!n) return NULL;
+	pick = (int)(random() * n) % n;
+	for (i = 1; i <= game.maxclients; i++)
+	{
+		e = &g_edicts[i];
+		if (e->inuse && e->client->pers.connected && e->health > 0)
+			if (pick-- == 0) return e;
+	}
+	return NULL;
+}
+
+static edict_t* Director_SpawnZombie(int type, vec3_t origin)
+{
+	edict_t* ent;
+
+	memset(&st, 0, sizeof(st));
+	ent = G_Spawn();
+	ent->classname = zclass[type];
+	VectorCopy(origin, ent->s.origin);
+	ent->s.angles[YAW] = random() * 360;
+	ED_CallSpawn(ent);
+	if (!ent->inuse)
+		return NULL;
+
+	ent->health = ent->max_health = zhealth[type];
+	ent->l4d_type = type;
+	ent->l4d_spawn_time = level.time;
+	if (type >= L4D_SMOKER)
+		gi.bprintf(PRINT_HIGH, "A %s has appeared!\n", zname[type]);
+	return ent;
+}
+
+static int Director_PickType(void)
+{
+	if (director.wave % 5 == 0 && !director.tank_spawned)
+	{
+		director.tank_spawned = true;
+		return L4D_TANK;
+	}
+	if (director.wave >= 2 && random() < 0.18)
+		return L4D_SMOKER + (int)(random() * 3.99);
+	return L4D_COMMON;
+}
+
+static void Director_DropItem(edict_t* near_ent)
+{
+	static char* names[] = { "item_l4d_medkit", "item_l4d_pills", "item_l4d_adrenaline", "item_l4d_pipebomb", "item_l4d_molotov" };
+	edict_t* it;
+
+	memset(&st, 0, sizeof(st));
+	it = G_Spawn();
+	it->classname = names[(int)(random() * 4.99)];
+	VectorCopy(near_ent->s.origin, it->s.origin);
+	it->s.origin[0] += crandom() * 80;
+	it->s.origin[1] += crandom() * 80;
+	it->s.origin[2] += 16;
+	ED_CallSpawn(it);
+}
+
+static void Director_Respawn(edict_t* dead)
+{
+	int		i;
+	edict_t* buddy;
+	vec3_t	ang, fwd, spot;
+	trace_t	tr;
+
+	buddy = Director_RandomSurvivor();
+	respawn(dead);
+	if (!buddy) return;
+
+	for (i = 0; i < 8; i++)
+	{
+		VectorSet(ang, 0, i * 45, 0);
+		AngleVectors(ang, fwd, NULL, NULL);
+		VectorMA(buddy->s.origin, 64, fwd, spot);
+		tr = gi.trace(spot, dead->mins, dead->maxs, spot, NULL, MASK_PLAYERSOLID);
+		if (!tr.startsolid && !tr.allsolid)
+			break;
+	}
+	if (i == 8) return;
+
+	VectorCopy(spot, dead->s.origin);
+	VectorCopy(spot, dead->s.old_origin);
+	VectorClear(dead->velocity);
+	dead->client->ps.pmove.pm_time = 14;
+	dead->client->ps.pmove.pm_flags |= PMF_TIME_TELEPORT;
+	gi.linkentity(dead);
+}
+
+void L4D_DirectorFrame(void)
+{
+	int		i, players = 0, standing = 0, used = 0;
+	edict_t* e, * target;
+	vec3_t	spot;
+
+	if (!coop->value || level.intermissiontime) return;
+
+	for (i = 1; i <= game.maxclients; i++)
+	{
+		e = &g_edicts[i];
+		if (!e->inuse || !e->client->pers.connected) continue;
+		players++;
+		if (e->health > 0 && !e->client->downed) standing++;
+	}
+	if (!players) return;
+
+	director.alive = 0;
+	for (i = game.maxclients + 1; i < globals.num_edicts; i++)
+	{
+		e = &g_edicts[i];
+		if (!e->inuse) continue;
+		used++;
+		if (e->l4d_type && e->health > 0 && (e->svflags & SVF_MONSTER))
+			director.alive++;
+	}
+
+	if (!director.in_wave)
+	{
+		if (level.time >= director.next_wave)
+		{
+			director.wave++;
+			director.to_spawn = 8 + director.wave * 4;
+			director.tank_spawned = false;
+			director.in_wave = true;
+			gi.bprintf(PRINT_HIGH, "=== WAVE %d INCOMING ===\n", director.wave);
+		}
+	}
+	else
+	{
+		if ((director.to_spawn + director.horde) > 0 && director.alive < 15
+			&& used < game.maxentities - 40 && level.time >= director.next_spawn)
+		{
+			target = Director_RandomSurvivor();
+			if (target && Director_FindSpot(target, spot))
+			{
+				if (director.horde > 0)
+				{
+					Director_SpawnZombie(L4D_COMMON, spot);
+					director.horde--;
+				}
+				else
+				{
+					Director_SpawnZombie(Director_PickType(), spot);
+					director.to_spawn--;
+				}
+			}
+			director.next_spawn = level.time + (director.horde > 0 ? 0.3 : 1.0);
+		}
+
+		if (!director.to_spawn && !director.horde && !director.alive)
+		{
+			director.in_wave = false;
+			director.next_wave = level.time + 15;
+			gi.bprintf(PRINT_HIGH, "Wave cleared! Supplies dropped. Next wave in 15 seconds.\n");
+
+			for (i = 1; i <= game.maxclients; i++)
+			{
+				e = &g_edicts[i];
+				if (!e->inuse || !e->client->pers.connected) continue;
+				if (e->deadflag)
+					Director_Respawn(e);
+				else
+					Director_DropItem(e);
+			}
+		}
+	}
+
+	// everyone down or dead: restart the map
+	if (!standing)
+	{
+		if (!director.gameover_time)
+		{
+			director.gameover_time = level.time + 5;
+			gi.bprintf(PRINT_HIGH, "The survivors have been wiped out...\n");
+		}
+		else if (level.time > director.gameover_time)
+		{
+			char cmd[MAX_QPATH + 16];
+
+			Com_sprintf(cmd, sizeof(cmd), "gamemap \"%s\"\n", level.mapname);
+			gi.AddCommandString(cmd);
+			director.gameover_time = level.time + 1000;		// don't queue it twice
+		}
+	}
+	else
+		director.gameover_time = 0;
+}
+
+// ====================== LEFT 4 QUAKE: SPECIAL INFECTED ======================
+
+// damages only players, so zombies never hurt each other
+static void L4D_PlayerBlast(edict_t* src, float radius, int damage, int kick, float lift)
+{
+	int		i;
+	edict_t* p;
+	vec3_t	d;
+
+	for (i = 1; i <= game.maxclients; i++)
+	{
+		p = &g_edicts[i];
+		if (!p->inuse || !p->client || p->health <= 0) continue;
+		VectorSubtract(p->s.origin, src->s.origin, d);
+		if (VectorLength(d) > radius) continue;
+		VectorNormalize(d);
+		T_Damage(p, src, src, d, p->s.origin, vec3_origin, damage, kick, 0, MOD_UNKNOWN);
+		if (lift)
+		{
+			p->groundentity = NULL;
+			p->velocity[2] += lift;
+		}
+	}
+}
+
+static void L4D_AcquireTarget(edict_t* self)
+{
+	edict_t* t;
+
+	if (self->enemy && self->enemy->inuse && self->enemy->health > 0)
+		return;						// also keeps a pipe bomb as the target
+	t = Director_RandomSurvivor();
+	if (t)
+	{
+		self->enemy = t;
+		FoundTarget(self);
+	}
+}
+
+// HUNTER: leaps at the target and pounces for 20
+static void Hunter_Think(edict_t* self, float dist, vec3_t dir)
+{
+	if (level.time < self->l4d_ability_end)		// airborne
+	{
+		if (dist < 70)
+		{
+			T_Damage(self->enemy, self, self, dir, self->enemy->s.origin, vec3_origin, 20, 100, 0, MOD_UNKNOWN);
+			self->l4d_ability_end = 0;
+		}
+		return;
+	}
+	if (level.time < self->l4d_next_ability || !self->groundentity) return;
+	if (dist < 250 || dist > 700 || !visible(self, self->enemy)) return;
+
+	VectorScale(dir, 700, self->velocity);
+	self->velocity[2] = 250;
+	self->groundentity = NULL;
+	self->l4d_ability_end = level.time + 1.0;
+	self->l4d_next_ability = level.time + 4;
+}
+
+// SMOKER: tongue drags the survivor in, then chokes them
+static void Smoker_Think(edict_t* self, float dist, vec3_t dir)
+{
+	vec3_t start, end, pull;
+
+	if (!self->enemy->client) return;
+
+	if (level.time < self->l4d_ability_end)		// tongue active
+	{
+		VectorSubtract(self->s.origin, self->enemy->s.origin, pull);
+		VectorNormalize(pull);
+		if (dist > 90)
+		{
+			VectorScale(pull, 250, self->enemy->velocity);
+			self->enemy->velocity[2] += 20;
+		}
+		else if (level.framenum % 5 == 0)		// choke every 0.5s
+			T_Damage(self->enemy, self, self, pull, self->enemy->s.origin, vec3_origin, 3, 0, DAMAGE_NO_ARMOR, MOD_UNKNOWN);
+
+		VectorCopy(self->s.origin, start);
+		VectorCopy(self->enemy->s.origin, end);
+		gi.WriteByte(svc_temp_entity);
+		gi.WriteByte(TE_PARASITE_ATTACK);
+		gi.WriteShort(self - g_edicts);
+		gi.WritePosition(start);
+		gi.WritePosition(end);
+		gi.multicast(start, MULTICAST_PVS);
+		return;
+	}
+	if (level.time >= self->l4d_next_ability && dist < 700 && visible(self, self->enemy))
+	{
+		self->l4d_ability_end = level.time + 3;
+		self->l4d_next_ability = level.time + 10;
+	}
+}
+
+// CHARGER: straight-line rush, slams for 30 and knocks back
+static void Charger_Think(edict_t* self, float dist, vec3_t dir)
+{
+	vec3_t flat;
+
+	VectorCopy(dir, flat);
+	flat[2] = 0;
+	if (level.time < self->l4d_ability_end)
+	{
+		VectorScale(flat, 800, self->velocity);
+		if (dist < 70)
+		{
+			T_Damage(self->enemy, self, self, flat, self->enemy->s.origin, vec3_origin, 30, 400, 0, MOD_UNKNOWN);
+			self->l4d_ability_end = 0;
+		}
+		return;
+	}
+	if (level.time >= self->l4d_next_ability && dist > 300 && dist < 900 && visible(self, self->enemy))
+	{
+		self->l4d_ability_end = level.time + 1.2;
+		self->l4d_next_ability = level.time + 7;
+	}
+}
+
+// TANK: ground pound
+static void Tank_Think(edict_t* self, float dist)
+{
+	if (level.time < self->l4d_next_ability || dist > 250) return;
+	self->l4d_next_ability = level.time + 8;
+
+	L4D_PlayerBlast(self, 300, 40, 300, 300);
+	gi.WriteByte(svc_temp_entity);
+	gi.WriteByte(TE_ROCKET_EXPLOSION);
+	gi.WritePosition(self->s.origin);
+	gi.multicast(self->s.origin, MULTICAST_PHS);
+}
+
+// BOOMER: pops when killed, bile blinds nearby survivors and calls a horde
+static void Boomer_Explode(edict_t* self)
+{
+	int		i;
+	edict_t* p;
+	vec3_t	d;
+
+	self->l4d_exploded = true;
+	L4D_PlayerBlast(self, 200, 15, 100, 0);
+	gi.WriteByte(svc_temp_entity);
+	gi.WriteByte(TE_EXPLOSION1);
+	gi.WritePosition(self->s.origin);
+	gi.multicast(self->s.origin, MULTICAST_PVS);
+
+	for (i = 1; i <= game.maxclients; i++)
+	{
+		p = &g_edicts[i];
+		if (!p->inuse || !p->client || p->health <= 0) continue;
+		VectorSubtract(p->s.origin, self->s.origin, d);
+		if (VectorLength(d) < 250)
+		{
+			p->client->bile_end = level.time + 8;
+			director.horde += 10;
+			gi.centerprintf(p, "You are covered in bile!\nA horde is coming!");
+		}
+	}
+}
+
+void L4D_SpecialThink(edict_t* self)
+{
+	vec3_t	dir;
+	float	dist;
+
+	if (self->l4d_type == L4D_BOOMER && self->health <= 0 && !self->l4d_exploded)
+	{
+		Boomer_Explode(self);
+		return;
+	}
+	if (self->health <= 0 || self->deadflag)
+	{
+		if (!self->l4d_free_time)
+			self->l4d_free_time = level.time + 10;
+		else if (level.time > self->l4d_free_time)
+			G_FreeEdict(self);
+		return;
+	}
+	if (level.time < self->l4d_spawn_time + 0.3) return;
+
+	L4D_AcquireTarget(self);
+	if (!self->enemy || !self->enemy->inuse) return;
+
+	VectorSubtract(self->enemy->s.origin, self->s.origin, dir);
+	dist = VectorNormalize(dir);
+
+	switch (self->l4d_type)
+	{
+	case L4D_HUNTER:	Hunter_Think(self, dist, dir);  break;
+	case L4D_SMOKER:	Smoker_Think(self, dist, dir);  break;
+	case L4D_CHARGER:	Charger_Think(self, dist, dir); break;
+	case L4D_TANK:		Tank_Think(self, dist);         break;
+	}
+}
+
+
 void G_RunFrame (void)
 {
 	int		i;
@@ -399,12 +858,20 @@ void G_RunFrame (void)
 			continue;
 		}
 
+		if (ent->l4d_type) 
+		{
+			L4D_SpecialThink (ent);
+			if (!ent->inuse)
+				continue;
+		}
+
 		G_RunEntity (ent);
 	}
 
 	// see if it is time to end a deathmatch
 	CheckDMRules ();
 
+	L4D_DirectorFrame();
 	// build the playerstate_t structures for all players
 	ClientEndServerFrames ();
 }

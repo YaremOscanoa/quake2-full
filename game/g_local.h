@@ -1168,7 +1168,7 @@ void Use_Molotov(edict_t* ent, gitem_t* item);
 void L4D_MakePipeBomb(edict_t* bomb, float fuse);
 void Grenade_Explode(edict_t* ent);
 
-// just in case we want to use this for something else later, like a "special" zombie
+// just in case we want to use this for something else later, like a special zombie
 qboolean visible(edict_t* self, edict_t* other);
 void FoundTarget(edict_t* self);
 void ED_CallSpawn(edict_t* ent);

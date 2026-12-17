@@ -473,6 +473,11 @@ void SV_CalcBlend (edict_t *ent)
 			SV_AddBlend (0.4, 1, 0.4, 0.04, ent->client->ps.blend);
 	}
 
+	if (ent->client->bile_end > level.time)
+		SV_AddBlend(0.5, 0.7, 0.2, 0.7, ent->client->ps.blend);	// green bile
+	if (ent->client->downed)
+		SV_AddBlend(0.8, 0.0, 0.0, 0.3, ent->client->ps.blend);	// red tint
+
 	// add for damage
 	if (ent->client->damage_alpha > 0)
 		SV_AddBlend (ent->client->damage_blend[0],ent->client->damage_blend[1]

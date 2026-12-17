@@ -617,6 +617,8 @@ void SpawnEntities (char *mapname, char *entities, char *spawnpoint)
 	G_FindTeams ();
 
 	PlayerTrail_Init ();
+
+	L4D_DirectorInit();
 }
 
 
@@ -780,6 +782,15 @@ char *dm_statusbar =
   "xv 64 "
   "stat_string 16 "
 "endif "
+
+// ---- LEFT 4 QUAKE HUD ----
+"xr -110 yt 8 string2 \"WAVE\" xr -60 yt 8 num 2 18 "
+"xr -110 yt 24 string2 \"ZOMBIES\" xr -50 yt 24 num 3 19 "
+"if 20 "
+"  xv 56 yb -120 string2 \"YOU ARE DOWN - BLEEDING OUT\" "
+"  xv 140 yb -100 num 3 21 "
+"endif "
+
 ;
 
 
