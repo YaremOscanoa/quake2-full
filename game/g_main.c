@@ -374,7 +374,7 @@ void L4D_DirectorInit(void)
 
 	PrecacheItem(FindItem("First Aid Kit"));
 	PrecacheItem(FindItem("Pain Pills"));
-	PrecacheItem(FindItem("Adrenaline"));
+	PrecacheItem(FindItem("Adrenaline Shot"));
 	PrecacheItem(FindItem("Pipe Bomb"));
 	PrecacheItem(FindItem("Molotov"));
 }
@@ -469,13 +469,13 @@ static edict_t* Director_SpawnZombie(int type, vec3_t origin)
 
 static int Director_PickType(void)
 {
-	if (director.wave % 1 == 0 && !director.tank_spawned)
+	if (director.wave % 5 == 0 && !director.tank_spawned)
 	{
 		director.tank_spawned = true;
 		return L4D_TANK;
 	}
-	//if (director.wave >= 2 && random() < 0.18)
-	if (random() < 0.5)
+	if (director.wave >= 2 && random() < 0.18)
+	//if (random() < 0.5)
 		return L4D_SMOKER + (int)(random() * 3.99);
 	return L4D_COMMON;
 }
@@ -906,7 +906,7 @@ static void L4D_Usage(edict_t* ent)
 
 void L4D_Command(edict_t* ent)
 {
-	static char* itemnames[] = { "First Aid Kit", "Pain Pills", "Adrenaline", "Pipe Bomb", "Molotov" };
+	static char* itemnames[] = { "First Aid Kit", "Pain Pills", "Adrenaline Shot", "Pipe Bomb", "Molotov" };
 	char* sub = gi.argv(1);
 	char* arg = gi.argv(2);
 	int		i, n, type;

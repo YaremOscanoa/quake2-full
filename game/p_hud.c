@@ -398,7 +398,7 @@ void L4D_SetStats(edict_t* ent)
 	cl->ps.stats[STAT_L4D_BLEED] = cl->downed ? ent->health : 0;
 	cl->ps.stats[STAT_L4D_KIT] = cl->pers.inventory[ITEM_INDEX(FindItem("First Aid Kit"))];
 	cl->ps.stats[STAT_L4D_PILLS] = cl->pers.inventory[ITEM_INDEX(FindItem("Pain Pills"))];
-	cl->ps.stats[STAT_L4D_ADREN] = cl->pers.inventory[ITEM_INDEX(FindItem("Adrenaline"))];
+	cl->ps.stats[STAT_L4D_ADREN] = cl->pers.inventory[ITEM_INDEX(FindItem("Adrenaline Shot"))];
 	cl->ps.stats[STAT_L4D_PIPE] = cl->pers.inventory[ITEM_INDEX(FindItem("Pipe Bomb"))];
 	cl->ps.stats[STAT_L4D_MOLO] = cl->pers.inventory[ITEM_INDEX(FindItem("Molotov"))];
 

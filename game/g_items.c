@@ -2161,7 +2161,7 @@ tank commander's head
 		"models/items/mega_h/tris.md2", EF_ROTATE,
 		NULL, 
 		"p_quad", 
-		"Adrenaline",
+		"Adrenaline Shot",
 		2, 
 		0, 
 		NULL, 
