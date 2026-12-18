@@ -989,6 +989,8 @@ void ClientCommand (edict_t *ent)
 		Cmd_PlayerList_f(ent);
 	else if (Q_stricmp(cmd, "zoom") == 0)
 		L4D_Zoom(ent, false);
+	else if (Q_stricmp(cmd, "l4d") == 0)
+		L4D_Command(ent);
 	else	// anything that doesn't match a command will be a chat
 		Cmd_Say_f (ent, false, true);
 }

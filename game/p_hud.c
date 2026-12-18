@@ -301,38 +301,57 @@ Draw help computer.
 */
 void HelpComputer (edict_t *ent)
 {
+	//char	string[1024];
+	//char	*sk;
+
+	//if (skill->value == 0)
+	//	sk = "easy";
+	//else if (skill->value == 1)
+	//	sk = "medium";
+	//else if (skill->value == 2)
+	//	sk = "hard";
+	//else
+	//	sk = "hard+";
+
+	//// send the layout
+	//Com_sprintf (string, sizeof(string),
+	//	"xv 32 yv 8 picn help "			// background
+	//	"xv 202 yv 12 string2 \"%s\" "		// skill
+	//	"xv 0 yv 24 cstring2 \"%s\" "		// level name
+	//	"xv 0 yv 54 cstring2 \"%s\" "		// help 1
+	//	"xv 0 yv 110 cstring2 \"%s\" "		// help 2
+	//	"xv 50 yv 164 string2 \" kills     goals    secrets\" "
+	//	"xv 50 yv 172 string2 \"%3i/%3i     %i/%i       %i/%i\" ", 
+	//	sk,
+	//	level.level_name,
+	//	game.helpmessage1,
+	//	game.helpmessage2,
+	//	level.killed_monsters, level.total_monsters, 
+	//	level.found_goals, level.total_goals,
+	//	level.found_secrets, level.total_secrets);
+
+	//gi.WriteByte (svc_layout);
+	//gi.WriteString (string);
+	//gi.unicast (ent, true);
+
 	char	string[1024];
-	char	*sk;
 
-	if (skill->value == 0)
-		sk = "easy";
-	else if (skill->value == 1)
-		sk = "medium";
-	else if (skill->value == 2)
-		sk = "hard";
-	else
-		sk = "hard+";
+	Com_sprintf(string, sizeof(string),
+		"xv 32 yv 8 picn help "
+		"xv 202 yv 12 string2 \"LEFT 4 QUAKE\" "
+		"xv 0 yv 40 cstring2 \"Survive the waves with your team\" "
+		"xv 0 yv 64 cstring \"Hold E - revive a downed teammate\" "
+		"xv 0 yv 74 cstring \"Z - zoom (hunting rifle)\" "
+		"xv 0 yv 94 cstring \"Items: First Aid, Pain Pills,\" "
+		"xv 0 yv 104 cstring \"Adrenaline, Pipe Bomb, Molotov\" "
+		"xv 0 yv 124 cstring \"Infected: Smoker, Hunter, Boomer,\" "
+		"xv 0 yv 134 cstring \"Charger and the TANK\" "
+		"xv 0 yv 158 cstring2 \"Wave %d  -  F1 to close\" ",
+		director.wave);
 
-	// send the layout
-	Com_sprintf (string, sizeof(string),
-		"xv 32 yv 8 picn help "			// background
-		"xv 202 yv 12 string2 \"%s\" "		// skill
-		"xv 0 yv 24 cstring2 \"%s\" "		// level name
-		"xv 0 yv 54 cstring2 \"%s\" "		// help 1
-		"xv 0 yv 110 cstring2 \"%s\" "		// help 2
-		"xv 50 yv 164 string2 \" kills     goals    secrets\" "
-		"xv 50 yv 172 string2 \"%3i/%3i     %i/%i       %i/%i\" ", 
-		sk,
-		level.level_name,
-		game.helpmessage1,
-		game.helpmessage2,
-		level.killed_monsters, level.total_monsters, 
-		level.found_goals, level.total_goals,
-		level.found_secrets, level.total_secrets);
-
-	gi.WriteByte (svc_layout);
-	gi.WriteString (string);
-	gi.unicast (ent, true);
+	gi.WriteByte(svc_layout);
+	gi.WriteString(string);
+	gi.unicast(ent, true);
 }
 
 
@@ -368,6 +387,28 @@ void Cmd_Help_f (edict_t *ent)
 
 
 //=======================================================================
+
+void L4D_SetStats(edict_t* ent)
+{
+	gclient_t* cl = ent->client;
+
+	cl->ps.stats[STAT_L4D_WAVE] = director.wave;
+	cl->ps.stats[STAT_L4D_ZOMBIES] = director.to_spawn + director.horde + director.alive;
+	cl->ps.stats[STAT_L4D_DOWN] = cl->downed ? 1 : 0;
+	cl->ps.stats[STAT_L4D_BLEED] = cl->downed ? ent->health : 0;
+	cl->ps.stats[STAT_L4D_KIT] = cl->pers.inventory[ITEM_INDEX(FindItem("First Aid Kit"))];
+	cl->ps.stats[STAT_L4D_PILLS] = cl->pers.inventory[ITEM_INDEX(FindItem("Pain Pills"))];
+	cl->ps.stats[STAT_L4D_ADREN] = cl->pers.inventory[ITEM_INDEX(FindItem("Adrenaline"))];
+	cl->ps.stats[STAT_L4D_PIPE] = cl->pers.inventory[ITEM_INDEX(FindItem("Pipe Bomb"))];
+	cl->ps.stats[STAT_L4D_MOLO] = cl->pers.inventory[ITEM_INDEX(FindItem("Molotov"))];
+
+	if (cl->adrenaline_end > level.time)		// reuse the vanilla powerup timer
+	{
+		cl->ps.stats[STAT_TIMER_ICON] = gi.imageindex("p_quad");
+		cl->ps.stats[STAT_TIMER] = (int)(cl->adrenaline_end - level.time);
+	}
+}
+
 
 /*
 ===============
@@ -520,6 +561,8 @@ void G_SetStats (edict_t *ent)
 		ent->client->ps.stats[STAT_HELPICON] = 0;
 
 	ent->client->ps.stats[STAT_SPECTATOR] = 0;
+
+	L4D_SetStats (ent);
 }
 
 /*

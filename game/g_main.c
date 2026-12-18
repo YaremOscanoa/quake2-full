@@ -362,6 +362,8 @@ void L4D_DirectorInit(void)
 {
 	memset(&director, 0, sizeof(director));
 	director.next_wave = level.time + 15;
+	director.spawn_delay = 1.0;
+	director.max_alive = 15;
 
 	gi.modelindex("models/monsters/infantry/tris.md2");
 	gi.modelindex("models/monsters/parasite/tris.md2");
@@ -450,6 +452,16 @@ static edict_t* Director_SpawnZombie(int type, vec3_t origin)
 	ent->health = ent->max_health = zhealth[type];
 	ent->l4d_type = type;
 	ent->l4d_spawn_time = level.time;
+
+	switch (type)
+	{
+	case L4D_SMOKER:	ent->s.effects |= EF_COLOR_SHELL; ent->s.renderfx |= RF_SHELL_GREEN; break;
+	case L4D_HUNTER:	ent->s.effects |= EF_COLOR_SHELL; ent->s.renderfx |= RF_SHELL_BLUE; break;
+	case L4D_BOOMER:	ent->s.effects |= EF_COLOR_SHELL; ent->s.renderfx |= (RF_SHELL_RED | RF_SHELL_GREEN); break;
+	case L4D_CHARGER:	ent->s.effects |= EF_COLOR_SHELL; ent->s.renderfx |= RF_SHELL_RED; break;
+	case L4D_TANK:		ent->s.effects |= EF_COLOR_SHELL; ent->s.renderfx |= (RF_SHELL_RED | RF_SHELL_BLUE); break;
+	}
+
 	if (type >= L4D_SMOKER)
 		gi.bprintf(PRINT_HIGH, "A %s has appeared!\n", zname[type]);
 	return ent;
@@ -457,12 +469,13 @@ static edict_t* Director_SpawnZombie(int type, vec3_t origin)
 
 static int Director_PickType(void)
 {
-	if (director.wave % 5 == 0 && !director.tank_spawned)
+	if (director.wave % 1 == 0 && !director.tank_spawned)
 	{
 		director.tank_spawned = true;
 		return L4D_TANK;
 	}
-	if (director.wave >= 2 && random() < 0.18)
+	//if (director.wave >= 2 && random() < 0.18)
+	if (random() < 0.5)
 		return L4D_SMOKER + (int)(random() * 3.99);
 	return L4D_COMMON;
 }
@@ -544,15 +557,21 @@ void L4D_DirectorFrame(void)
 		if (level.time >= director.next_wave)
 		{
 			director.wave++;
-			director.to_spawn = 8 + director.wave * 4;
+			director.to_spawn = 8 + director.wave * 4 + (players - 1) * 3;	// scales with team size
 			director.tank_spawned = false;
 			director.in_wave = true;
 			gi.bprintf(PRINT_HIGH, "=== WAVE %d INCOMING ===\n", director.wave);
+			for (i = 1; i <= game.maxclients; i++)
+			{
+				e = &g_edicts[i];
+				if (e->inuse && e->client->pers.connected)
+					gi.centerprintf(e, "WAVE %d\n\n%d infected incoming", director.wave, director.to_spawn);
+			}
 		}
 	}
 	else
 	{
-		if ((director.to_spawn + director.horde) > 0 && director.alive < 15
+		if ((director.to_spawn + director.horde) > 0 && director.alive < director.max_alive
 			&& used < game.maxentities - 40 && level.time >= director.next_spawn)
 		{
 			target = Director_RandomSurvivor();
@@ -569,7 +588,7 @@ void L4D_DirectorFrame(void)
 					director.to_spawn--;
 				}
 			}
-			director.next_spawn = level.time + (director.horde > 0 ? 0.3 : 1.0);
+			director.next_spawn = level.time + (director.horde > 0 ? director.spawn_delay * 0.3 : director.spawn_delay);
 		}
 
 		if (!director.to_spawn && !director.horde && !director.alive)
@@ -591,7 +610,7 @@ void L4D_DirectorFrame(void)
 	}
 
 	// everyone down or dead: restart the map
-	if (!standing)
+	if (!standing && !director.demo)
 	{
 		if (!director.gameover_time)
 		{
@@ -785,6 +804,9 @@ void L4D_SpecialThink(edict_t* self)
 	}
 	if (self->health <= 0 || self->deadflag)
 	{
+		self->s.effects &= ~EF_COLOR_SHELL;
+		self->s.renderfx &= ~(RF_SHELL_RED | RF_SHELL_GREEN | RF_SHELL_BLUE);
+
 		if (!self->l4d_free_time)
 			self->l4d_free_time = level.time + 10;
 		else if (level.time > self->l4d_free_time)
@@ -808,6 +830,189 @@ void L4D_SpecialThink(edict_t* self)
 	}
 }
 
+static int L4D_TypeFromName(char* s)
+{
+	if (!Q_stricmp(s, "common") || !Q_stricmp(s, "zombie")) return L4D_COMMON;
+	if (!Q_stricmp(s, "smoker"))	return L4D_SMOKER;
+	if (!Q_stricmp(s, "hunter"))	return L4D_HUNTER;
+	if (!Q_stricmp(s, "boomer"))	return L4D_BOOMER;
+	if (!Q_stricmp(s, "charger"))	return L4D_CHARGER;
+	if (!Q_stricmp(s, "tank"))		return L4D_TANK;
+	return L4D_NONE;
+}
+
+static qboolean L4D_SpawnSpot(edict_t* ent, float yaw_off, float dist, vec3_t out)
+{
+	vec3_t	ang, fwd, goal;
+	vec3_t	mins = { -32, -32, -24 }, maxs = { 32, 32, 32 };
+	vec3_t	bigmaxs = { 32, 32, 72 };
+	trace_t	tr;
+
+	VectorCopy(ent->client->v_angle, ang);
+	ang[PITCH] = 0;
+	ang[YAW] += yaw_off;
+	AngleVectors(ang, fwd, NULL, NULL);
+	VectorMA(ent->s.origin, dist, fwd, goal);
+
+	tr = gi.trace(ent->s.origin, mins, maxs, goal, ent, MASK_SOLID);
+	if (tr.startsolid || tr.fraction * dist < 120)
+		return false;				// a wall is too close
+	VectorCopy(tr.endpos, out);
+	out[2] += 4;
+
+	tr = gi.trace(out, mins, bigmaxs, out, NULL, MASK_MONSTERSOLID);
+	return !(tr.startsolid || tr.allsolid);
+}
+
+static qboolean L4D_SpawnInFront(edict_t* ent, int type, float yaw_off)
+{
+	vec3_t	spot;
+	float	dist;
+
+	for (dist = 350; dist >= 150; dist -= 100)
+		if (L4D_SpawnSpot(ent, yaw_off, dist, spot))
+			return Director_SpawnZombie(type, spot) != NULL;
+	return false;
+}
+
+static void L4D_ClearZombies(void)
+{
+	int		i;
+	edict_t* e;
+
+	for (i = game.maxclients + 1; i < globals.num_edicts; i++)
+	{
+		e = &g_edicts[i];
+		if (e->inuse && e->l4d_type && (e->svflags & SVF_MONSTER) && e->health > 0)
+			G_FreeEdict(e);
+	}
+}
+
+static void L4D_Usage(edict_t* ent)
+{
+	gi.cprintf(ent, PRINT_HIGH,
+		"LEFT 4 QUAKE console commands:\n"
+		"  l4d spawn <type|all> [n]   common smoker hunter boomer charger tank\n"
+		"  l4d horde [n]              queue n extra common infected\n"
+		"  l4d wave [n]               next wave (or jump to wave n)\n"
+		"  l4d fast / normal          fast or normal spawn rate\n"
+		"  l4d rate <sec>             seconds between spawns\n"
+		"  l4d max <n>                max living infected\n"
+		"  l4d clear                  remove all living infected\n"
+		"  l4d give                   4 of every item\n"
+		"  l4d down / revive          down or revive yourself\n"
+		"  l4d demo                   toggle: no restart when all are down\n");
+}
+
+void L4D_Command(edict_t* ent)
+{
+	static char* itemnames[] = { "First Aid Kit", "Pain Pills", "Adrenaline", "Pipe Bomb", "Molotov" };
+	char* sub = gi.argv(1);
+	char* arg = gi.argv(2);
+	int		i, n, type;
+	float	step;
+	gitem_t* it;
+
+	if (!coop->value)
+	{
+		gi.cprintf(ent, PRINT_HIGH, "l4d commands need coop 1\n");
+		return;
+	}
+	if (ent->deadflag)
+		return;
+
+	if (!Q_stricmp(sub, "spawn"))
+	{
+		n = atoi(gi.argv(3));
+		if (n < 1) n = 1;
+		if (n > 10) n = 10;
+
+		if (!Q_stricmp(arg, "all"))
+		{
+			for (type = L4D_COMMON; type < L4D_NUMTYPES; type++)
+				L4D_SpawnInFront(ent, type, (type - 3.5) * 30);
+		}
+		else if ((type = L4D_TypeFromName(arg)) != L4D_NONE)
+		{
+			step = (n > 1) ? 120.0 / (n - 1) : 0;
+			for (i = 0; i < n; i++)
+				L4D_SpawnInFront(ent, type, (n > 1) ? (-60 + i * step) : 0);
+		}
+		else
+			L4D_Usage(ent);
+	}
+	else if (!Q_stricmp(sub, "wave"))
+	{
+		n = atoi(arg);
+		if (n < 1) n = director.wave + 1;
+		L4D_ClearZombies();
+		director.wave = n - 1;
+		director.to_spawn = 0;
+		director.horde = 0;
+		director.in_wave = false;
+		director.next_wave = level.time;
+	}
+	else if (!Q_stricmp(sub, "horde"))
+	{
+		n = atoi(arg);
+		if (n < 1) n = 20;
+		if (n > 100) n = 100;
+		director.horde += n;
+		director.in_wave = true;
+		gi.bprintf(PRINT_HIGH, "A HORDE is coming!\n");
+	}
+	else if (!Q_stricmp(sub, "fast"))
+	{
+		director.spawn_delay = 0.2;
+		director.max_alive = 40;
+	}
+	else if (!Q_stricmp(sub, "normal"))
+	{
+		director.spawn_delay = 1.0;
+		director.max_alive = 15;
+	}
+	else if (!Q_stricmp(sub, "rate"))
+	{
+		director.spawn_delay = atof(arg);
+		if (director.spawn_delay < 0.1) director.spawn_delay = 0.1;
+	}
+	else if (!Q_stricmp(sub, "max"))
+	{
+		director.max_alive = atoi(arg);
+		if (director.max_alive < 1) director.max_alive = 1;
+		if (director.max_alive > 60) director.max_alive = 60;
+	}
+	else if (!Q_stricmp(sub, "clear"))
+	{
+		L4D_ClearZombies();
+		director.to_spawn = 0;
+		director.horde = 0;
+	}
+	else if (!Q_stricmp(sub, "give"))
+	{
+		for (i = 0; i < 5; i++)
+		{
+			it = FindItem(itemnames[i]);
+			if (it)
+				ent->client->pers.inventory[ITEM_INDEX(it)] = 4;
+		}
+	}
+	else if (!Q_stricmp(sub, "down"))
+		L4D_PlayerDown(ent);
+	else if (!Q_stricmp(sub, "revive"))
+	{
+		ent->client->downed = false;
+		if (ent->health < 50)
+			ent->health = 50;
+	}
+	else if (!Q_stricmp(sub, "demo"))
+	{
+		director.demo = !director.demo;
+		gi.cprintf(ent, PRINT_HIGH, "demo mode %s\n", director.demo ? "ON" : "OFF");
+	}
+	else
+		L4D_Usage(ent);
+}
 
 void G_RunFrame (void)
 {
@@ -871,8 +1076,7 @@ void G_RunFrame (void)
 	// see if it is time to end a deathmatch
 	CheckDMRules ();
 
-	L4D_DirectorFrame();
+	L4D_DirectorFrame ();
 	// build the playerstate_t structures for all players
 	ClientEndServerFrames ();
 }
-

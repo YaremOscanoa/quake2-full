@@ -970,6 +970,7 @@ struct gclient_s
 	float adrenaline_end;
 	float bile_end;
 	qboolean zoomed;
+	float revive_msg;
 };
 
 
@@ -1134,6 +1135,11 @@ struct edict_s
 #define STAT_L4D_ZOMBIES	19
 #define STAT_L4D_DOWN	20
 #define STAT_L4D_BLEED	21
+#define STAT_L4D_KIT	22
+#define STAT_L4D_PILLS	23
+#define STAT_L4D_ADREN	24
+#define STAT_L4D_PIPE	25
+#define STAT_L4D_MOLO	26
 
 enum { L4D_NONE, L4D_COMMON, L4D_SMOKER, L4D_HUNTER, L4D_BOOMER, L4D_CHARGER, L4D_TANK, L4D_NUMTYPES };
 
@@ -1142,6 +1148,9 @@ typedef struct
 	int			wave, to_spawn, alive, horde;
 	qboolean	in_wave, tank_spawned;
 	float		next_spawn, next_wave, gameover_time;
+	float		spawn_delay;		// seconds between spawns
+	int			max_alive;			// cap on living infected
+	qboolean	demo;				// disables the everyone-down restart
 } director_t;
 
 extern director_t director;
@@ -1150,6 +1159,7 @@ extern director_t director;
 void L4D_DirectorInit(void);
 void L4D_DirectorFrame(void);
 void L4D_SpecialThink(edict_t* self);
+void L4D_Command(edict_t* ent);
 // p_client.c
 qboolean L4D_PlayerDown(edict_t* ent);
 void L4D_ClientThink(edict_t* ent, usercmd_t* ucmd);
@@ -1167,6 +1177,8 @@ void Use_Molotov(edict_t* ent, gitem_t* item);
 // g_weapon.c
 void L4D_MakePipeBomb(edict_t* bomb, float fuse);
 void Grenade_Explode(edict_t* ent);
+// p_weapon.c
+void L4D_WeaponBanner(edict_t* ent);
 
 // just in case we want to use this for something else later, like a special zombie
 qboolean visible(edict_t* self, edict_t* other);

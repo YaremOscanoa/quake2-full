@@ -162,6 +162,33 @@ qboolean Pickup_Weapon (edict_t *ent, edict_t *other)
 	return true;
 }
 
+void L4D_WeaponBanner(edict_t* ent)
+{
+	static char* tbl[10][3] = {
+		{ "weapon_blaster",			"DUAL PISTOLS",		"Two pistols, infinite ammo" },
+		{ "weapon_shotgun",			"AUTO SHOTGUN",		"Rapid-fire shotgun" },
+		{ "weapon_supershotgun",	"CHROME SHOTGUN",	"Tight spread, heavy damage" },
+		{ "weapon_machinegun",		"SMG",				"Very fast, light bullets" },
+		{ "weapon_chaingun",		"M60",				"Heavy and ammo efficient" },
+		{ "weapon_grenadelauncher",	"PIPE BOMB LAUNCHER","Lures every infected in sight" },
+		{ "weapon_rocketlauncher",	"M79",				"Huge blast, slow reload" },
+		{ "weapon_hyperblaster",	"TRIPLE MINIGUN",	"Three spinning bolts" },
+		{ "weapon_railgun",			"HUNTING RIFLE",	"Press Z to zoom" },
+		{ "weapon_bfg",				"TANK BUSTER",		"Anti-Tank, 20 cells per shot" }
+	};
+	int i;
+
+	if (!ent->client->pers.weapon || ent->deadflag)
+		return;
+	for (i = 0; i < 10; i++)
+	{
+		if (!strcmp(ent->client->pers.weapon->classname, tbl[i][0]))
+		{
+			gi.centerprintf(ent, "%s\n%s", tbl[i][1], tbl[i][2]);
+			return;
+		}
+	}
+}
 
 /*
 ===============
@@ -224,6 +251,8 @@ void ChangeWeapon (edict_t *ent)
 			ent->client->anim_end = FRAME_pain304;
 			
 	}
+
+	L4D_WeaponBanner(ent);
 }
 
 /*

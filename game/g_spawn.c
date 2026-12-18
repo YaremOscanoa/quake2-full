@@ -791,6 +791,12 @@ char *dm_statusbar =
 "  xv 140 yb -100 num 3 21 "
 "endif "
 
+"if 22 xl 4 yt 8 string2 \"KIT\" xl 12 yt 20 num 1 22 endif "
+"if 23 xl 60 yt 8 string2 \"PILLS\" xl 76 yt 20 num 1 23 endif "
+"if 24 xl 116 yt 8 string2 \"ADREN\" xl 132 yt 20 num 1 24 endif "
+"if 25 xl 172 yt 8 string2 \"PIPE\" xl 180 yt 20 num 1 25 endif "
+"if 26 xl 228 yt 8 string2 \"MOLO\" xl 236 yt 20 num 1 26 endif "
+
 ;
 
 
